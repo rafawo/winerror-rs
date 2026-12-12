@@ -291,7 +291,7 @@ impl From<std::io::Error> for Error {
 
 impl From<Error> for std::io::Error {
     /// Win32 errors become OS errors (so `ErrorKind` works); anything else is
-    /// wrapped with [`std::io::Error::other`].
+    /// wrapped with `std::io::Error::other`.
     fn from(error: Error) -> Self {
         match error.code.to_win32() {
             Some(code) if error.detail.is_none() => std::io::Error::from_raw_os_error(code as i32),
