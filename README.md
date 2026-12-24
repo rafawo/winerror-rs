@@ -1,6 +1,63 @@
 # winerror-rs
-Rust wrapper of Windows Error codes defined in [winerror.h](https://docs.microsoft.com/en-us/windows/win32/debug/system-error-codes).
 
-## Creates.io version notes
+[![CI](https://github.com/rafawo/winerror-rs/actions/workflows/ci.yml/badge.svg)](https://github.com/rafawo/winerror-rs/actions/workflows/ci.yml)
+[![crates.io](https://img.shields.io/crates/v/winerror-rs.svg)](https://crates.io/crates/winerror-rs)
+[![docs.rs](https://img.shields.io/docsrs/winerror-rs)](https://docs.rs/winerror-rs)
 
-This section briefly describes all published crates.io [versions](https://crates.io/crates/winerror-rs/versions) of this project, ordered from latest to oldest.
+One error type for Windows APIs: `HRESULT` and Win32 error codes in a single
+`Error` that implements `std::error::Error`, with named constants for the
+virtualization APIs (Host Compute Service, Host Compute Network, Hyper-V,
+VirtDisk and the VM saved state dump provider).
+
+It is the shared error type of the
+[hcs-rs](https://github.com/rafawo/hcs-rs),
+[virtdisk-rs](https://github.com/rafawo/virtdisk-rs),
+[vmsavedstatetodump-rs](https://github.com/rafawo/vmsavedstatetodump-rs) and
+[winutils-rs](https://github.com/rafawo/winutils-rs) crates, and is useful on
+its own for any code that calls Windows APIs.
+
+```rust
+use winerror_rs::{codes, Error, HResult, Result};
+
+fn start() -> Result<()> {
+    Err(Error::with_detail(codes::HCS_E_INVALID_STATE, r#"{"Error":-2143878907}"#))
+}
+
+fn main() -> Result<()> {
+    match start() {
+        Err(e) if e.code() == codes::HCS_E_INVALID_STATE => println!("already running: {e}"),
+        other => other?,
+    }
+    assert_eq!(HResult::from_win32(2), codes::ERROR_FILE_NOT_FOUND);
+    Ok(())
+}
+```
+
+## Design
+
+- **`HResult`** is a `#[repr(transparent)]` newtype over the raw `i32`. Every
+  code is kept as is, including ones newer than this crate.
+- **`Error`** carries the `HResult` plus optional detail text. The Host Compute
+  Service returns a JSON result document with a failed operation; it travels
+  with the error instead of beside it. `Display` prints the system message and
+  the code; `{:#}` adds the detail.
+- **Constants, not an enum.** `codes` holds about 280 named constants. They work
+  as `match` patterns, and new Windows error codes never need a new release to
+  be represented. Their values come from
+  [windows-sys](https://crates.io/crates/windows-sys) at compile time.
+- **Win32 codes become HRESULTs** with `HRESULT_FROM_WIN32` semantics, so one
+  type covers APIs that return either.
+- **Portable.** The crate builds and tests on every platform. Message lookup
+  (`FormatMessageW`) only happens on Windows.
+
+No `windows-sys` type appears in the public API, so `windows-sys` releases
+never force a breaking release of this crate.
+
+## Minimum supported Rust version
+
+1.85.
+
+## License
+
+Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or
+[MIT license](LICENSE-MIT) at your option.
