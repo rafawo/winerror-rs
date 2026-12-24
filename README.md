@@ -53,6 +53,24 @@ fn main() -> Result<()> {
 No `windows-sys` type appears in the public API, so `windows-sys` releases
 never force a breaking release of this crate.
 
+## Changelog
+
+The same entries are kept in [CHANGELOG.md](CHANGELOG.md).
+
+### 0.1.0 - Unreleased
+
+First release.
+
+- `HResult`: newtype over the raw `HRESULT`, with `from_win32`, `from_nt`,
+  field accessors, `to_win32`, `ok` and system message lookup.
+- `Error`: the code plus optional detail; implements `std::error::Error`, and
+  converts to and from `std::io::Error`.
+- `Result<T, E = Error>`.
+- `codes`: about 280 named constants for COM, common Win32, HCS, HCN, GCN,
+  VMCOMPUTE, Hyper-V, WHV, VirtDisk, VSMB and saved state dump errors,
+  generated from windows-sys 0.101 by `tools/gen_codes.py`.
+- Licensed under MIT OR Apache-2.0 (previously MIT only).
+
 ## Minimum supported Rust version
 
 1.85.
