@@ -11,7 +11,7 @@ First release.
 - `HResult`: newtype over the raw `HRESULT`, with `from_win32`, `from_nt`,
   field accessors, `to_win32`, `ok` and system message lookup.
 - `Error`: the code plus optional detail; implements `std::error::Error`, and
-  converts to and from `std::io::Error`.
+  converts to and from `std::io::Error`, keeping the code and the `ErrorKind`.
 - `Result<T, E = Error>`.
 - `codes`: about 280 named constants for COM, common Win32, HCS, HCN, GCN,
   VMCOMPUTE, Hyper-V, WHV, VirtDisk, VSMB and saved state dump errors,
