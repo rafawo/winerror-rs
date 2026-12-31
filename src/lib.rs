@@ -57,6 +57,7 @@
 pub mod codes;
 
 use std::fmt;
+use std::io::{self, ErrorKind};
 
 /// Facility of HRESULTs that wrap a Win32 error code.
 const FACILITY_WIN32: u32 = 7;
@@ -278,24 +279,68 @@ impl From<HResult> for Error {
     }
 }
 
-impl From<std::io::Error> for Error {
-    /// Keeps the OS error code when there is one; otherwise `E_FAIL`, with the
-    /// I/O error's text as detail.
-    fn from(error: std::io::Error) -> Self {
-        match error.raw_os_error() {
-            Some(code) => Error::from_win32(code as u32),
-            None => Error::with_detail(codes::E_FAIL, error.to_string()),
-        }
+/// The codes for the kinds of I/O errors that have one.
+const KINDS: &[(ErrorKind, HResult)] = &[
+    (ErrorKind::NotFound, codes::ERROR_FILE_NOT_FOUND),
+    (ErrorKind::PermissionDenied, codes::ERROR_ACCESS_DENIED),
+    (ErrorKind::AlreadyExists, codes::ERROR_ALREADY_EXISTS),
+    (ErrorKind::NotADirectory, codes::ERROR_DIRECTORY),
+    (ErrorKind::DirectoryNotEmpty, codes::ERROR_DIR_NOT_EMPTY),
+    (ErrorKind::ReadOnlyFilesystem, codes::ERROR_WRITE_PROTECT),
+    (ErrorKind::StorageFull, codes::ERROR_DISK_FULL),
+    (ErrorKind::ResourceBusy, codes::ERROR_BUSY),
+    (ErrorKind::BrokenPipe, codes::ERROR_BROKEN_PIPE),
+    (ErrorKind::TimedOut, codes::ERROR_TIMEOUT),
+    (ErrorKind::InvalidInput, codes::ERROR_INVALID_PARAMETER),
+    (ErrorKind::InvalidData, codes::ERROR_INVALID_DATA),
+    (ErrorKind::UnexpectedEof, codes::ERROR_HANDLE_EOF),
+    (ErrorKind::Unsupported, codes::ERROR_NOT_SUPPORTED),
+    (ErrorKind::OutOfMemory, codes::ERROR_OUTOFMEMORY),
+];
+
+/// The kind of I/O error that `code` stands for.
+fn kind_of(code: HResult) -> ErrorKind {
+    if let Some((kind, _)) = KINDS.iter().find(|(_, known)| *known == code) {
+        return *kind;
+    }
+    match code.to_win32() {
+        // The standard library knows more of them.
+        Some(code) if cfg!(windows) => io::Error::from_raw_os_error(code as i32).kind(),
+        _ => ErrorKind::Other,
     }
 }
 
-impl From<Error> for std::io::Error {
-    /// Win32 errors become OS errors (so `ErrorKind` works); anything else is
-    /// wrapped with `std::io::Error::other`.
+impl From<io::Error> for Error {
+    /// Keeps the error's code: the one of the [`Error`] that it was made from,
+    /// or Windows' own. Any other I/O error gets the code for its
+    /// [`ErrorKind`], or `E_FAIL` for a kind without one, and its text as
+    /// detail.
+    fn from(error: io::Error) -> Self {
+        // Elsewhere, the number is the platform's own, not a Win32 code.
+        if let Some(code) = error.raw_os_error().filter(|_| cfg!(windows)) {
+            return Error::from_win32(code as u32);
+        }
+        if let Some(error) = error.get_ref().and_then(|inner| inner.downcast_ref()) {
+            return Error::clone(error);
+        }
+        let code = KINDS.iter().find(|(kind, _)| *kind == error.kind());
+        Error::with_detail(
+            code.map_or(codes::E_FAIL, |(_, code)| *code),
+            error.to_string(),
+        )
+    }
+}
+
+impl From<Error> for io::Error {
+    /// A Win32 code without detail becomes an OS error on Windows. Any other
+    /// error is kept whole inside the I/O error, whose [`ErrorKind`] is the
+    /// one for its code.
     fn from(error: Error) -> Self {
         match error.code.to_win32() {
-            Some(code) if error.detail.is_none() => std::io::Error::from_raw_os_error(code as i32),
-            _ => std::io::Error::other(error),
+            Some(code) if cfg!(windows) && error.detail.is_none() => {
+                io::Error::from_raw_os_error(code as i32)
+            }
+            _ => io::Error::new(kind_of(error.code), error),
         }
     }
 }
@@ -452,19 +497,53 @@ mod tests {
     }
 
     #[test]
-    fn io_error_round_trip() {
-        let io = std::io::Error::from_raw_os_error(5);
-        let e = Error::from(io);
-        assert_eq!(e.code(), codes::ERROR_ACCESS_DENIED);
-        let back = std::io::Error::from(e);
-        assert_eq!(back.raw_os_error(), Some(5));
+    fn errors_survive_a_trip_through_io_error() {
+        for (error, kind) in [
+            (
+                Error::new(codes::ERROR_ACCESS_DENIED),
+                ErrorKind::PermissionDenied,
+            ),
+            (
+                Error::with_detail(codes::ERROR_FILE_NOT_FOUND, "layer.vhdx"),
+                ErrorKind::NotFound,
+            ),
+            (Error::new(codes::HCS_E_INVALID_STATE), ErrorKind::Other),
+            (
+                Error::with_detail(codes::HCS_E_INVALID_JSON, "{}"),
+                ErrorKind::Other,
+            ),
+        ] {
+            let io = io::Error::from(error.clone());
+            assert_eq!(io.kind(), kind, "{error:?}");
+            assert_eq!(Error::from(io), error);
+        }
+    }
 
-        let other = std::io::Error::other("boom");
-        let e = Error::from(other);
-        assert_eq!(e.code(), codes::E_FAIL);
-        assert_eq!(e.detail(), Some("boom"));
-        let back = std::io::Error::from(Error::new(codes::HCS_E_INVALID_STATE));
-        assert_eq!(back.raw_os_error(), None);
+    #[test]
+    fn io_errors_get_the_code_for_their_kind() {
+        for (kind, code) in KINDS {
+            let error = Error::from(io::Error::new(*kind, "boom"));
+            assert_eq!(error.code(), *code);
+            assert_eq!(error.detail(), Some("boom"));
+            assert_eq!(io::Error::from(error).kind(), *kind);
+        }
+        let error = Error::from(io::Error::other("boom"));
+        assert_eq!(error.code(), codes::E_FAIL);
+        assert_eq!(error.detail(), Some("boom"));
+    }
+
+    #[test]
+    fn os_errors_are_win32_codes_only_on_windows() {
+        // 5 is `ERROR_ACCESS_DENIED`, but "input/output error" on Unix.
+        let error = Error::from(io::Error::from_raw_os_error(5));
+        if cfg!(windows) {
+            assert_eq!(error, Error::new(codes::ERROR_ACCESS_DENIED));
+            assert_eq!(io::Error::from(error).raw_os_error(), Some(5));
+        } else {
+            assert_eq!(error.code(), codes::E_FAIL);
+            let io = io::Error::from(Error::new(codes::ERROR_ACCESS_DENIED));
+            assert_eq!(io.raw_os_error(), None);
+        }
     }
 
     #[test]

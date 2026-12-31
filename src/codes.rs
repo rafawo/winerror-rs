@@ -37,6 +37,8 @@ pub const ERROR_ALREADY_EXISTS: HResult = HResult::from_win32(f::ERROR_ALREADY_E
 pub const ERROR_BAD_FORMAT: HResult = HResult::from_win32(f::ERROR_BAD_FORMAT);
 /// `ERROR_BAD_PATHNAME` (`0x800700A1`).
 pub const ERROR_BAD_PATHNAME: HResult = HResult::from_win32(f::ERROR_BAD_PATHNAME);
+/// `ERROR_BROKEN_PIPE` (`0x8007006D`).
+pub const ERROR_BROKEN_PIPE: HResult = HResult::from_win32(f::ERROR_BROKEN_PIPE);
 /// `ERROR_BUSY` (`0x800700AA`).
 pub const ERROR_BUSY: HResult = HResult::from_win32(f::ERROR_BUSY);
 /// `ERROR_CANCELLED` (`0x800704C7`).
@@ -47,6 +49,8 @@ pub const ERROR_DEV_NOT_EXIST: HResult = HResult::from_win32(f::ERROR_DEV_NOT_EX
 pub const ERROR_DIRECTORY: HResult = HResult::from_win32(f::ERROR_DIRECTORY);
 /// `ERROR_DIR_NOT_EMPTY` (`0x80070091`).
 pub const ERROR_DIR_NOT_EMPTY: HResult = HResult::from_win32(f::ERROR_DIR_NOT_EMPTY);
+/// `ERROR_DISK_FULL` (`0x80070070`).
+pub const ERROR_DISK_FULL: HResult = HResult::from_win32(f::ERROR_DISK_FULL);
 /// `ERROR_FILE_EXISTS` (`0x80070050`).
 pub const ERROR_FILE_EXISTS: HResult = HResult::from_win32(f::ERROR_FILE_EXISTS);
 /// `ERROR_FILE_NOT_FOUND` (`0x80070002`).
@@ -98,6 +102,8 @@ pub const ERROR_SERVICE_NOT_ACTIVE: HResult = HResult::from_win32(f::ERROR_SERVI
 pub const ERROR_SHARING_VIOLATION: HResult = HResult::from_win32(f::ERROR_SHARING_VIOLATION);
 /// `ERROR_TIMEOUT` (`0x800705B4`).
 pub const ERROR_TIMEOUT: HResult = HResult::from_win32(f::ERROR_TIMEOUT);
+/// `ERROR_WRITE_PROTECT` (`0x80070013`).
+pub const ERROR_WRITE_PROTECT: HResult = HResult::from_win32(f::ERROR_WRITE_PROTECT);
 
 // Host Compute Service (`HCS_E_*`).
 /// `HCS_E_ACCESS_DENIED` (`0x8037011B`).
