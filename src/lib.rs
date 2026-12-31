@@ -212,9 +212,19 @@ impl Error {
 
     /// The error from the calling thread's last Win32 error (`GetLastError`).
     ///
-    /// On platforms other than Windows this returns `E_FAIL`.
+    /// This returns `E_FAIL` if the function that failed didn't set one, and on
+    /// platforms other than Windows.
     pub fn from_last_error() -> Self {
-        Error::from_win32(sys::last_error())
+        Error::from_os_error(sys::last_error())
+    }
+
+    /// Something failed, so a code for success only says that the reason isn't
+    /// known.
+    fn from_os_error(code: u32) -> Self {
+        match code {
+            0 => Error::new(codes::E_FAIL),
+            code => Error::from_win32(code),
+        }
     }
 
     /// The code.
@@ -318,7 +328,7 @@ impl From<io::Error> for Error {
     fn from(error: io::Error) -> Self {
         // Elsewhere, the number is the platform's own, not a Win32 code.
         if let Some(code) = error.raw_os_error().filter(|_| cfg!(windows)) {
-            return Error::from_win32(code as u32);
+            return Error::from_os_error(code as u32);
         }
         if let Some(error) = error.get_ref().and_then(|inner| inner.downcast_ref()) {
             return Error::clone(error);
@@ -350,21 +360,35 @@ pub type Result<T, E = Error> = core::result::Result<T, E>;
 
 #[cfg(windows)]
 mod sys {
-    use super::HResult;
+    use super::{FACILITY_NT_BIT, HResult};
     use windows_sys::Win32::Foundation::GetLastError;
     use windows_sys::Win32::System::Diagnostics::Debug::{
-        FORMAT_MESSAGE_FROM_SYSTEM, FORMAT_MESSAGE_IGNORE_INSERTS, FormatMessageW,
+        FORMAT_MESSAGE_FROM_HMODULE, FORMAT_MESSAGE_FROM_SYSTEM, FORMAT_MESSAGE_IGNORE_INSERTS,
+        FormatMessageW,
     };
+    use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows_sys::w;
 
     pub(crate) fn message(code: HResult) -> String {
         let mut buffer = [0u16; 2048];
+        // The system has the texts of Win32 errors, and ntdll.dll those of
+        // `NTSTATUS` codes.
+        let code = code.as_u32();
+        let (source, module, code) = if code & FACILITY_NT_BIT == 0 {
+            (FORMAT_MESSAGE_FROM_SYSTEM, core::ptr::null_mut(), code)
+        } else {
+            // SAFETY: the name is NUL-terminated.
+            let ntdll = unsafe { GetModuleHandleW(w!("ntdll.dll")) };
+            (FORMAT_MESSAGE_FROM_HMODULE, ntdll, code & !FACILITY_NT_BIT)
+        };
         // SAFETY: the buffer pointer and its length in u16 units describe a
-        // valid writable buffer; no source module or insert arguments are used.
+        // valid writable buffer. The module is null or ntdll.dll, which every
+        // process has until it ends. No insert arguments are used.
         let len = unsafe {
             FormatMessageW(
-                FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
-                core::ptr::null(),
-                code.as_u32(),
+                source | FORMAT_MESSAGE_IGNORE_INSERTS,
+                module.cast_const(),
+                code,
                 0,
                 buffer.as_mut_ptr(),
                 buffer.len() as u32,
@@ -494,6 +518,27 @@ mod tests {
         let e = Error::new(codes::ERROR_FILE_NOT_FOUND);
         assert!(!e.message().is_empty());
         assert!(e.to_string().ends_with("(0x80070002)"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn ntstatus_codes_have_a_message() {
+        // STATUS_ACCESS_DENIED.
+        let message = HResult::from_nt(0xC000_0022_u32 as i32).message();
+        assert!(!message.is_empty());
+        assert_eq!(HResult::from_nt(0xCFFF_FFFF_u32 as i32).message(), "");
+    }
+
+    #[test]
+    fn a_failure_is_never_a_success() {
+        #[cfg(windows)]
+        // SAFETY: SetLastError has no preconditions.
+        unsafe {
+            windows_sys::Win32::Foundation::SetLastError(0);
+        }
+        assert_eq!(Error::from_last_error(), Error::new(codes::E_FAIL));
+        let error = Error::from(io::Error::from_raw_os_error(0));
+        assert_eq!(error.code(), codes::E_FAIL);
     }
 
     #[test]
