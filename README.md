@@ -39,9 +39,10 @@ fn main() -> Result<()> {
   code is kept as is, including ones newer than this crate.
 - **`Error`** carries the `HResult` plus optional detail text. The Host Compute
   Service returns a JSON result document with a failed operation; it travels
-  with the error instead of beside it. `Display` prints the system message and
-  the code; `{:#}` adds the detail.
-- **Constants, not an enum.** `codes` holds about 280 named constants. They work
+  with the error instead of beside it. `context` puts what failed before the
+  detail. `Display` prints the system message and the code; `{:#}` adds the
+  detail.
+- **Constants, not an enum.** `codes` holds about 330 named constants. They work
   as `match` patterns, and new Windows error codes never need a new release to
   be represented. Their values come from
   [windows-sys](https://crates.io/crates/windows-sys) at compile time.
@@ -63,11 +64,12 @@ First release.
 
 - `HResult`: newtype over the raw `HRESULT`, with `from_win32`, `from_nt`,
   field accessors, `to_win32`, `ok` and system message lookup.
-- `Error`: the code plus optional detail; implements `std::error::Error`, and
-  converts to and from `std::io::Error`, keeping the code and the `ErrorKind`.
+- `Error`: the code plus optional detail, to which `context` adds; implements
+  `std::error::Error`, and converts to and from `std::io::Error`. That keeps the
+  code, and the `ErrorKind` where Windows has a code for it.
 - `Result<T, E = Error>`.
-- `codes`: about 280 named constants for COM, common Win32, HCS, HCN, GCN,
-  VMCOMPUTE, Hyper-V, WHV, VirtDisk, VSMB and saved state dump errors,
+- `codes`: about 330 named constants for COM, common Win32, sockets, HCS, HCN,
+  GCN, VMCOMPUTE, Hyper-V, WHV, VirtDisk, VSMB and saved state dump errors,
   generated from windows-sys 0.101 by `tools/gen_codes.py`.
 - Licensed under MIT OR Apache-2.0 (previously MIT only).
 
