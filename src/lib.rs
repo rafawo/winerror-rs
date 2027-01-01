@@ -262,15 +262,7 @@ impl Error {
             Some(detail) => format!("{what}: {detail}"),
             None => what.to_string(),
         };
-        self.set_detail(detail)
-    }
-
-    /// Returns the error with its detail replaced. [`context`](Self::context)
-    /// keeps it.
-    #[must_use = "this returns a new error"]
-    pub fn set_detail(mut self, detail: impl Into<String>) -> Self {
-        self.detail = Some(detail.into().into_boxed_str());
-        self
+        Error::with_detail(self.code, detail)
     }
 
     /// The system message text for the code (see [`HResult::message`]).
