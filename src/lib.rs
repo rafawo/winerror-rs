@@ -190,11 +190,32 @@ impl From<HResult> for i32 {
 /// `The system cannot find the file specified. (0x80070002)`. The
 /// alternate form (`{:#}`) also prints the detail, which can be long: for the
 /// Host Compute Service it is the operation's JSON result document.
+///
+/// The detail is also the error's [`source`](std::error::Error::source), so
+/// whatever prints the causes of an error, as `anyhow` does, prints it too.
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub struct Error {
     code: HResult,
-    detail: Option<Box<str>>,
+    detail: Option<Detail>,
 }
+
+/// The detail of an [`Error`], as an error of its own.
+#[derive(Clone, PartialEq, Eq, Hash)]
+struct Detail(Box<str>);
+
+impl fmt::Debug for Detail {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Debug::fmt(&self.0, f)
+    }
+}
+
+impl fmt::Display for Detail {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Detail {}
 
 impl Error {
     /// An error with the given code and no detail.
@@ -209,7 +230,7 @@ impl Error {
     pub fn with_detail(code: HResult, detail: impl Into<String>) -> Self {
         Error {
             code,
-            detail: Some(detail.into().into_boxed_str()),
+            detail: Some(Detail(detail.into().into_boxed_str())),
         }
     }
 
@@ -239,7 +260,7 @@ impl Error {
 
     /// The detail text, if any.
     pub fn detail(&self) -> Option<&str> {
-        self.detail.as_deref()
+        self.detail.as_ref().map(|detail| &*detail.0)
     }
 
     /// Returns the error with `what` before its detail, for example what
@@ -303,7 +324,12 @@ impl fmt::Display for Error {
     }
 }
 
-impl std::error::Error for Error {}
+impl std::error::Error for Error {
+    /// The [detail](Error::detail), if any.
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        self.detail.as_ref().map(|detail| detail as _)
+    }
+}
 
 impl From<HResult> for Error {
     fn from(code: HResult) -> Self {
@@ -676,6 +702,19 @@ mod tests {
         assert_eq!(error.detail(), Some("first"));
         let error = error.context(format_args!("second {}", 2));
         assert_eq!(error, Error::with_detail(codes::E_FAIL, "second 2: first"));
+    }
+
+    #[test]
+    fn the_detail_is_the_source() {
+        use std::error::Error as _;
+
+        assert!(Error::new(codes::E_FAIL).source().is_none());
+        let error = Error::with_detail(codes::HCS_E_INVALID_JSON, "{}").context("web");
+        let source = error.source().unwrap();
+        assert_eq!(source.to_string(), "web: {}");
+        assert!(source.source().is_none());
+        let io = io::Error::from(error);
+        assert_eq!(io.source().unwrap().to_string(), "web: {}");
     }
 
     #[test]

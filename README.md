@@ -41,7 +41,8 @@ fn main() -> Result<()> {
   Service returns a JSON result document with a failed operation; it travels
   with the error instead of beside it. `context` puts what failed before the
   detail. `Display` prints the system message and the code; `{:#}` adds the
-  detail.
+  detail. It is also the error's `source`, so `anyhow` and others that print
+  the causes of an error show it.
 - **Constants, not an enum.** `codes` holds about 330 named constants. They work
   as `match` patterns, and new Windows error codes never need a new release to
   be represented. Their values come from
@@ -65,8 +66,9 @@ First release.
 - `HResult`: newtype over the raw `HRESULT`, with `from_win32`, `from_nt`,
   field accessors, `to_win32`, `ok` and system message lookup.
 - `Error`: the code plus optional detail, to which `context` adds; implements
-  `std::error::Error`, and converts to and from `std::io::Error`. That keeps the
-  code, and the `ErrorKind` where Windows has a code for it.
+  `std::error::Error`, whose `source` is the detail, and converts to and from
+  `std::io::Error`. That keeps the code, and the `ErrorKind` where Windows has a
+  code for it.
 - `Result<T, E = Error>`.
 - `codes`: about 330 named constants for COM, common Win32, sockets, HCS, HCN,
   GCN, VMCOMPUTE, Hyper-V, WHV, VirtDisk, VSMB and saved state dump errors,
