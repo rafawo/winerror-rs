@@ -87,6 +87,10 @@ impl HResult {
     }
 
     /// Converts an `NTSTATUS`, with the semantics of `HRESULT_FROM_NT`.
+    ///
+    /// The result isn't the code of the same error from a Win32 function:
+    /// [`to_win32`](Self::to_win32) is `None`. Windows' `RtlNtStatusToDosError`
+    /// gives that one.
     pub const fn from_nt(status: i32) -> Self {
         HResult(status | FACILITY_NT_BIT as i32)
     }
@@ -101,7 +105,8 @@ impl HResult {
         self.0 < 0
     }
 
-    /// The facility field.
+    /// The facility, as `HRESULT_FACILITY` gives it: with the bits `N` and `r`
+    /// above it. So an `NTSTATUS` is never in the facility of Win32 errors.
     pub const fn facility(self) -> u16 {
         ((self.0 as u32 >> 16) & 0x1FFF) as u16
     }
@@ -182,7 +187,7 @@ impl From<HResult> for i32 {
 /// An error from a Windows API: the exact [`HResult`], plus optional detail.
 ///
 /// `Display` prints the system message and the code, for example
-/// `The operation is not valid in the current state. (0x80370105)`. The
+/// `The system cannot find the file specified. (0x80070002)`. The
 /// alternate form (`{:#}`) also prints the detail, which can be long: for the
 /// Host Compute Service it is the operation's JSON result document.
 #[derive(Clone, PartialEq, Eq, Hash)]
@@ -193,6 +198,9 @@ pub struct Error {
 
 impl Error {
     /// An error with the given code and no detail.
+    ///
+    /// The code is kept as it is. It should be one of a failure: others make
+    /// `error.code().ok()` a success.
     pub const fn new(code: HResult) -> Self {
         Error { code, detail: None }
     }
@@ -206,13 +214,20 @@ impl Error {
     }
 
     /// An error from a Win32 error code (see [`HResult::from_win32`]).
+    ///
+    /// Something failed, so 0, the code for success, only says that the reason
+    /// isn't known: it becomes `E_FAIL`.
     pub const fn from_win32(code: u32) -> Self {
-        Error::new(HResult::from_win32(code))
+        match code {
+            0 => Error::new(codes::E_FAIL),
+            code => Error::new(HResult::from_win32(code)),
+        }
     }
 
     /// The error from the calling thread's last Win32 error (`GetLastError`).
     ///
-    /// On platforms other than Windows this returns `E_FAIL`.
+    /// This returns `E_FAIL` if the function that failed didn't set one, and on
+    /// platforms other than Windows.
     pub fn from_last_error() -> Self {
         Error::from_win32(sys::last_error())
     }
@@ -227,7 +242,32 @@ impl Error {
         self.detail.as_deref()
     }
 
-    /// Returns the error with its detail replaced.
+    /// Returns the error with `what` before its detail, for example what
+    /// failed.
+    ///
+    /// ```
+    /// use winerror_rs::{Error, codes};
+    ///
+    /// let error = Error::new(codes::ERROR_FILE_NOT_FOUND).context("could not open layer.vhdx");
+    /// assert_eq!(error.detail(), Some("could not open layer.vhdx"));
+    /// let error = error.context("could not start web");
+    /// assert_eq!(
+    ///     error.detail(),
+    ///     Some("could not start web: could not open layer.vhdx")
+    /// );
+    /// ```
+    #[must_use = "this returns a new error"]
+    pub fn context(self, what: impl fmt::Display) -> Self {
+        let detail = match &self.detail {
+            Some(detail) => format!("{what}: {detail}"),
+            None => what.to_string(),
+        };
+        self.set_detail(detail)
+    }
+
+    /// Returns the error with its detail replaced. [`context`](Self::context)
+    /// keeps it.
+    #[must_use = "this returns a new error"]
     pub fn set_detail(mut self, detail: impl Into<String>) -> Self {
         self.detail = Some(detail.into().into_boxed_str());
         self
@@ -279,23 +319,58 @@ impl From<HResult> for Error {
     }
 }
 
-/// The codes for the kinds of I/O errors that have one.
+/// The codes for the kinds of I/O errors that have one. If there are several,
+/// the first is the one that an error of the kind gets.
 const KINDS: &[(ErrorKind, HResult)] = &[
     (ErrorKind::NotFound, codes::ERROR_FILE_NOT_FOUND),
+    (ErrorKind::NotFound, codes::ERROR_PATH_NOT_FOUND),
     (ErrorKind::PermissionDenied, codes::ERROR_ACCESS_DENIED),
+    (ErrorKind::PermissionDenied, codes::WSAEACCES),
     (ErrorKind::AlreadyExists, codes::ERROR_ALREADY_EXISTS),
+    (ErrorKind::AlreadyExists, codes::ERROR_FILE_EXISTS),
     (ErrorKind::NotADirectory, codes::ERROR_DIRECTORY),
+    (
+        ErrorKind::IsADirectory,
+        codes::ERROR_DIRECTORY_NOT_SUPPORTED,
+    ),
     (ErrorKind::DirectoryNotEmpty, codes::ERROR_DIR_NOT_EMPTY),
     (ErrorKind::ReadOnlyFilesystem, codes::ERROR_WRITE_PROTECT),
     (ErrorKind::StorageFull, codes::ERROR_DISK_FULL),
+    (ErrorKind::QuotaExceeded, codes::ERROR_DISK_QUOTA_EXCEEDED),
+    (ErrorKind::FileTooLarge, codes::ERROR_FILE_TOO_LARGE),
+    (ErrorKind::NotSeekable, codes::ERROR_SEEK_ON_DEVICE),
+    (ErrorKind::CrossesDevices, codes::ERROR_NOT_SAME_DEVICE),
+    (ErrorKind::TooManyLinks, codes::ERROR_TOO_MANY_LINKS),
     (ErrorKind::ResourceBusy, codes::ERROR_BUSY),
+    (ErrorKind::Deadlock, codes::ERROR_POSSIBLE_DEADLOCK),
     (ErrorKind::BrokenPipe, codes::ERROR_BROKEN_PIPE),
+    (ErrorKind::BrokenPipe, codes::ERROR_NO_DATA),
     (ErrorKind::TimedOut, codes::ERROR_TIMEOUT),
+    (ErrorKind::TimedOut, codes::WAIT_TIMEOUT),
+    (ErrorKind::TimedOut, codes::WSAETIMEDOUT),
     (ErrorKind::InvalidInput, codes::ERROR_INVALID_PARAMETER),
+    (ErrorKind::InvalidInput, codes::WSAEINVAL),
     (ErrorKind::InvalidData, codes::ERROR_INVALID_DATA),
     (ErrorKind::UnexpectedEof, codes::ERROR_HANDLE_EOF),
     (ErrorKind::Unsupported, codes::ERROR_NOT_SUPPORTED),
     (ErrorKind::OutOfMemory, codes::ERROR_OUTOFMEMORY),
+    (ErrorKind::OutOfMemory, codes::ERROR_NOT_ENOUGH_MEMORY),
+    (ErrorKind::Interrupted, codes::WSAEINTR),
+    (ErrorKind::WouldBlock, codes::WSAEWOULDBLOCK),
+    (ErrorKind::ConnectionRefused, codes::WSAECONNREFUSED),
+    (ErrorKind::ConnectionReset, codes::WSAECONNRESET),
+    (ErrorKind::ConnectionAborted, codes::WSAECONNABORTED),
+    (ErrorKind::NotConnected, codes::WSAENOTCONN),
+    (ErrorKind::AddrInUse, codes::WSAEADDRINUSE),
+    (ErrorKind::AddrNotAvailable, codes::WSAEADDRNOTAVAIL),
+    (ErrorKind::HostUnreachable, codes::WSAEHOSTUNREACH),
+    (ErrorKind::HostUnreachable, codes::ERROR_HOST_UNREACHABLE),
+    (ErrorKind::NetworkUnreachable, codes::WSAENETUNREACH),
+    (
+        ErrorKind::NetworkUnreachable,
+        codes::ERROR_NETWORK_UNREACHABLE,
+    ),
+    (ErrorKind::NetworkDown, codes::WSAENETDOWN),
 ];
 
 /// The kind of I/O error that `code` stands for.
@@ -350,21 +425,35 @@ pub type Result<T, E = Error> = core::result::Result<T, E>;
 
 #[cfg(windows)]
 mod sys {
-    use super::HResult;
+    use super::{FACILITY_NT_BIT, HResult};
     use windows_sys::Win32::Foundation::GetLastError;
     use windows_sys::Win32::System::Diagnostics::Debug::{
-        FORMAT_MESSAGE_FROM_SYSTEM, FORMAT_MESSAGE_IGNORE_INSERTS, FormatMessageW,
+        FORMAT_MESSAGE_FROM_HMODULE, FORMAT_MESSAGE_FROM_SYSTEM, FORMAT_MESSAGE_IGNORE_INSERTS,
+        FormatMessageW,
     };
+    use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows_sys::w;
 
     pub(crate) fn message(code: HResult) -> String {
         let mut buffer = [0u16; 2048];
+        // The system has the texts of Win32 errors, and ntdll.dll those of
+        // `NTSTATUS` codes.
+        let code = code.as_u32();
+        let (source, module, code) = if code & FACILITY_NT_BIT == 0 {
+            (FORMAT_MESSAGE_FROM_SYSTEM, core::ptr::null_mut(), code)
+        } else {
+            // SAFETY: the name is NUL-terminated.
+            let ntdll = unsafe { GetModuleHandleW(w!("ntdll.dll")) };
+            (FORMAT_MESSAGE_FROM_HMODULE, ntdll, code & !FACILITY_NT_BIT)
+        };
         // SAFETY: the buffer pointer and its length in u16 units describe a
-        // valid writable buffer; no source module or insert arguments are used.
+        // valid writable buffer. The module is null or ntdll.dll, which every
+        // process has until it ends. No insert arguments are used.
         let len = unsafe {
             FormatMessageW(
-                FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
-                core::ptr::null(),
-                code.as_u32(),
+                source | FORMAT_MESSAGE_IGNORE_INSERTS,
+                module.cast_const(),
+                code,
                 0,
                 buffer.as_mut_ptr(),
                 buffer.len() as u32,
@@ -424,6 +513,9 @@ mod tests {
         assert_eq!(hr.facility(), 0x37);
         assert_eq!(hr.code(), 0x0105);
         assert_eq!(hr.to_win32(), None);
+        // STATUS_ACCESS_DENIED as if it were of Win32's facility.
+        let nt = HResult::from_nt(0xC007_0005_u32 as i32);
+        assert_eq!((nt.facility(), nt.to_win32()), (0x1007, None));
         assert_eq!(codes::ERROR_ACCESS_DENIED.to_win32(), Some(5));
         assert!(HResult(1).is_ok());
     }
@@ -457,6 +549,13 @@ mod tests {
             0xC037_0100
         );
         assert_eq!(codes::ERROR_HV_INVALID_HYPERCALL_CODE.as_u32(), 0xC035_0002);
+        // Not a failure, and not a Win32 code either, though windows-sys says so.
+        assert_eq!(codes::ERROR_HV_PENDING_PAGE_REQUESTS.as_u32(), 0x0035_0059);
+        assert_eq!(
+            codes::HCS_E_INVALID_PROCESSOR_TOPOLOGY.as_u32(),
+            0x8037_0122
+        );
+        assert_eq!(codes::WSAECONNREFUSED.to_win32(), Some(10061));
     }
 
     #[test]
@@ -496,6 +595,28 @@ mod tests {
         assert!(e.to_string().ends_with("(0x80070002)"));
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn ntstatus_codes_have_a_message() {
+        // STATUS_ACCESS_DENIED.
+        let message = HResult::from_nt(0xC000_0022_u32 as i32).message();
+        assert!(!message.is_empty());
+        assert_eq!(HResult::from_nt(0xCFFF_FFFF_u32 as i32).message(), "");
+    }
+
+    #[test]
+    fn a_failure_is_never_a_success() {
+        #[cfg(windows)]
+        // SAFETY: SetLastError has no preconditions.
+        unsafe {
+            windows_sys::Win32::Foundation::SetLastError(0);
+        }
+        assert_eq!(Error::from_last_error(), Error::new(codes::E_FAIL));
+        assert_eq!(Error::from_win32(0), Error::new(codes::E_FAIL));
+        let error = Error::from(io::Error::from_raw_os_error(0));
+        assert_eq!(error.code(), codes::E_FAIL);
+    }
+
     #[test]
     fn errors_survive_a_trip_through_io_error() {
         for (error, kind) in [
@@ -523,9 +644,20 @@ mod tests {
     fn io_errors_get_the_code_for_their_kind() {
         for (kind, code) in KINDS {
             let error = Error::from(io::Error::new(*kind, "boom"));
-            assert_eq!(error.code(), *code);
+            assert_ne!(error.code(), codes::E_FAIL, "{kind:?}");
             assert_eq!(error.detail(), Some("boom"));
             assert_eq!(io::Error::from(error).kind(), *kind);
+
+            let error = Error::with_detail(*code, "boom");
+            assert_eq!(io::Error::from(error).kind(), *kind);
+            // Most are also what the standard library says. It has no kind for
+            // the others.
+            #[cfg(windows)]
+            {
+                let os = io::Error::from_raw_os_error(code.to_win32().unwrap() as i32).kind();
+                let unknown = format!("{os:?}") == "Uncategorized";
+                assert!(os == *kind || unknown, "{kind:?} {code} {os:?}");
+            }
         }
         let error = Error::from(io::Error::other("boom"));
         assert_eq!(error.code(), codes::E_FAIL);
@@ -544,6 +676,14 @@ mod tests {
             let io = io::Error::from(Error::new(codes::ERROR_ACCESS_DENIED));
             assert_eq!(io.raw_os_error(), None);
         }
+    }
+
+    #[test]
+    fn context_comes_before_the_detail() {
+        let error = Error::new(codes::E_FAIL).context("first");
+        assert_eq!(error.detail(), Some("first"));
+        let error = error.context(format_args!("second {}", 2));
+        assert_eq!(error, Error::with_detail(codes::E_FAIL, "second 2: first"));
     }
 
     #[test]

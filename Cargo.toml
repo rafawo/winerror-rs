@@ -17,7 +17,11 @@ default-target = "x86_64-pc-windows-msvc"
 targets = ["x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu"]
 
 [dependencies]
-windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_System_Diagnostics_Debug"] }
+windows-sys = { version = "0.101", features = [
+    "Win32_Foundation",
+    "Win32_System_Diagnostics_Debug",
+    "Win32_System_LibraryLoader",
+] }
 
 [lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
