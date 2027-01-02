@@ -247,8 +247,9 @@ impl Error {
 
     /// The error from the calling thread's last Win32 error (`GetLastError`).
     ///
-    /// This returns `E_FAIL` if the function that failed didn't set one, and on
-    /// platforms other than Windows.
+    /// Call this right after a function that failed, and only if it sets the last
+    /// error. Otherwise this is the error of an earlier call, or `E_FAIL` if there
+    /// was none. On platforms other than Windows, it is always `E_FAIL`.
     pub fn from_last_error() -> Self {
         Error::from_win32(sys::last_error())
     }

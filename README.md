@@ -46,7 +46,8 @@ fn main() -> Result<()> {
 - **Constants, not an enum.** `codes` holds about 330 named constants. They work
   as `match` patterns, and new Windows error codes never need a new release to
   be represented. Their values come from
-  [windows-sys](https://crates.io/crates/windows-sys) at compile time.
+  [windows-sys](https://crates.io/crates/windows-sys) at compile time. Only 16
+  that its `Win32::Foundation` doesn't have are written out.
 - **Win32 codes become HRESULTs** with `HRESULT_FROM_WIN32` semantics, so one
   type covers APIs that return either.
 - **Portable.** The crate builds and tests on every platform. Message lookup
@@ -73,7 +74,7 @@ First release.
 - `codes`: about 330 named constants for COM, common Win32, sockets, HCS, HCN,
   GCN, VMCOMPUTE, Hyper-V, WHV, VirtDisk, VSMB and saved state dump errors,
   generated from windows-sys 0.101 by `tools/gen_codes.py`.
-- Licensed under MIT OR Apache-2.0 (previously MIT only).
+- Licensed under MIT OR Apache-2.0.
 
 ## Minimum supported Rust version
 
