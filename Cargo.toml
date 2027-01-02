@@ -10,7 +10,7 @@ repository = "https://github.com/rafawo/winerror-rs"
 readme = "README.md"
 keywords = ["windows", "hresult", "win32", "error", "hyper-v"]
 categories = ["os::windows-apis"]
-include = ["src/**", "tools/**", "README.md", "CHANGELOG.md", "LICENSE-MIT", "LICENSE-APACHE"]
+include = ["/src/**", "/tools/**", "/README.md", "/CHANGELOG.md", "/LICENSE-MIT", "/LICENSE-APACHE"]
 
 [package.metadata.docs.rs]
 default-target = "x86_64-pc-windows-msvc"
